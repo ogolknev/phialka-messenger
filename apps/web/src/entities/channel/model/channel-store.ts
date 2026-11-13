@@ -21,27 +21,37 @@ export const useChannelStore = defineStore("channel", () => {
   }
 
   async function updateChannels(serverIds: string[]) {
+    for (const serverId of Object.keys(channelsMap.value)) {
+      if (!serverIds.includes(serverId)) {
+        abortControllerMap.get(serverId)?.abort()
+        abortControllerMap.delete(serverId)
+        delete channelsMap.value[serverId]
+        delete loadingMap.value[serverId]
+      }
+    }
     for (const serverId of serverIds) {
       await updateServerChannels(serverId)
     }
   }
 
   async function updateServerChannels(serverId: string) {
+    abortControllerMap.get(serverId)?.abort()
+    const controller = new AbortController()
+    abortControllerMap.set(serverId, controller)
+    loadingMap.value[serverId] = true
     try {
-      abortControllerMap.get(serverId)?.abort()
-      abortControllerMap.set(serverId, new AbortController())
-      loadingMap.value[serverId] = true
-
-      channelsMap.value[serverId] = await getChannels(
-        { serverId },
-        { signal: abortControllerMap.get(serverId)!.signal },
-      )
+      const received = await getChannels({ serverId }, { signal: controller.signal })
+      if (!controller.signal.aborted) channelsMap.value[serverId] = received
     } catch (err) {
-      if (err instanceof HTTPError) console.warn(err.message)
+      if (controller.signal.aborted) return
+      if (err instanceof HTTPError && err.status === 404) delete channelsMap.value[serverId]
+      else if (err instanceof HTTPError) console.warn(err.message)
       else throw err
     } finally {
-      abortControllerMap.set(serverId, null)
-      loadingMap.value[serverId] = false
+      if (abortControllerMap.get(serverId) === controller) {
+        abortControllerMap.delete(serverId)
+        loadingMap.value[serverId] = false
+      }
     }
   }
 

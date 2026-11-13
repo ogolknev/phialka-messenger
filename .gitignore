@@ -30,3 +30,4 @@ coverage
 *.sw?
 
 *.tsbuildinfo
+/apps/server/data/

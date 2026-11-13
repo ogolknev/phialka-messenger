@@ -2,6 +2,7 @@
   <UIPopoverWrapper v-model="contextMenuOpen" side="right" align="start">
     <template #trigger>
       <div
+        :title="server.name"
         class="card aspect-square cursor-pointer p-2 hover:bg-neutral-800"
         :class="[
           cls,

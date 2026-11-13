@@ -28,13 +28,14 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         "/api": {
-          target: env.VITE_API_BASE_URL,
+          target: env.VITE_API_BASE_URL || "http://127.0.0.1:8000",
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/api/, ""),
-          cookiePathRewrite: {
-            "/": "/api",
-            "/auth/refresh": "/api/auth/refresh",
-          },
+        },
+        "/ws": {
+          target: env.VITE_API_BASE_URL || "http://127.0.0.1:8000",
+          ws: true,
+          changeOrigin: true,
         },
       },
       host: false,

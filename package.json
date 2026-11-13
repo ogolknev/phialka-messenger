@@ -2,7 +2,7 @@
   "name": "phialka",
   "private": true,
   "scripts": {
-    "dev:web": "pnpm --filter @phialka/web dev",
+    "dev:web": "pnpm --filter phialka-web dev",
     "dev:server": "pnpm --filter @phialka/server dev",
     "dev": "pnpm -r --parallel dev",
     "build": "pnpm -r build"

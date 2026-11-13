@@ -8,10 +8,10 @@
 </template>
 
 <script setup lang="ts">
-import { UIImage } from "@/shared";
+import { UIImage } from "@/shared"
 import type { Message } from "../model"
-import { User, useUserStore } from "@/entities/user";
-import { onMounted, ref } from "vue";
+import { type User, useUserStore } from "@/entities/user"
+import { onMounted, ref } from "vue"
 
 const FALLBACK_AVATAR_SOURCE =
   "https://img.icons8.com/?size=100&id=ABBSjQJK83zf&format=png&color=a3a3a3"
@@ -22,7 +22,10 @@ const userStore = useUserStore()
 const author = ref<User | null>(null)
 
 onMounted(async () => {
-  author.value = await userStore.getUserById(message.authorId)
-  console.log(author.value)
+  try {
+    author.value = await userStore.getUserById(message.authorId)
+  } catch {
+    author.value = null
+  }
 })
 </script>

@@ -9,13 +9,10 @@
             contextMenuOpen = false
           }
         "
-        class="grid cursor-pointer grid-cols-[auto_1fr] grid-rows-[auto_1fr]
-          gap-2 rounded-lg border p-2 hover:bg-neutral-800"
+        class="grid cursor-pointer grid-cols-[auto_1fr] grid-rows-[auto_1fr] gap-2 rounded-lg border p-2 hover:bg-neutral-800"
         :class="[
           contextMenuOpen ? 'bg-neutral-800' : 'bg-neutral-900',
-          channelStore.selectedId === channel.id
-            ? 'border-primary-500'
-            : 'border-transparent',
+          channelStore.selectedId === channel.id ? 'border-primary-500' : 'border-transparent',
         ]">
         <UIImage
           class="row-start-1 row-end-3 aspect-square size-8"
@@ -39,7 +36,7 @@
         <UIMenu
           :entries="[
             { text: 'Edit', icon: 'lucide:pen' },
-            { text: 'Remove', icon: 'lucide:trash' },
+            { text: 'Remove', icon: 'lucide:trash', callback: onRemove },
           ]"></UIMenu>
       </div>
     </template>
@@ -47,7 +44,7 @@
 </template>
 
 <script setup lang="ts">
-import { UIPopoverWrapper, UISkeleton } from "@/shared"
+import { apiClient, HTTPError, UIPopoverWrapper, UISkeleton, useAPI } from "@/shared"
 import { useChannelStore, type Channel } from "../model"
 import UIImage from "@/shared/ui/image/UIImage.vue"
 import { ref } from "vue"
@@ -58,4 +55,16 @@ const contextMenuOpen = ref(false)
 const channelStore = useChannelStore()
 
 const { channel } = defineProps<{ channel: Channel }>()
+
+const deleteRequest = useAPI(async () => {
+  const { response } = await apiClient.DELETE("/channels/{channel_id}", {
+    params: { path: { channel_id: channel.id } },
+  })
+  if (!response.ok) throw new HTTPError(response)
+})
+
+async function onRemove() {
+  await deleteRequest.execute()
+  contextMenuOpen.value = false
+}
 </script>

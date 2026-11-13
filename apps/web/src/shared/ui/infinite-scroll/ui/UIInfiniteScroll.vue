@@ -114,16 +114,14 @@ onMounted(() => {
       threshold: 1,
     }
 
-    startIntersectionObserver = new IntersectionObserver(
-      (entries) => handleStartIntersection(entries[0]),
-      intersectionObserverOptions,
-    )
+    startIntersectionObserver = new IntersectionObserver((entries) => {
+      if (entries[0]) void handleStartIntersection(entries[0])
+    }, intersectionObserverOptions)
     startIntersectionObserver.observe(startLoader.value)
 
-    endIntersectionObserver = new IntersectionObserver(
-      (entries) => handleEndIntersection(entries[0]),
-      intersectionObserverOptions,
-    )
+    endIntersectionObserver = new IntersectionObserver((entries) => {
+      if (entries[0]) void handleEndIntersection(entries[0])
+    }, intersectionObserverOptions)
     endIntersectionObserver.observe(endLoader.value)
   }
 })

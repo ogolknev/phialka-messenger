@@ -2,7 +2,7 @@ import { defineStore } from "pinia"
 import { computed, ref } from "vue"
 import type { Server } from "./server"
 import { getServers } from "../api/get-servers"
-import { useAPI } from "@/shared"
+import { HTTPError } from "@/shared"
 
 export const useServerStore = defineStore("server", () => {
   const servers = ref<Server[]>([])
@@ -17,14 +17,18 @@ export const useServerStore = defineStore("server", () => {
     selectedId.value = null
   }
 
-  const getServersRequest = useAPI(getServers)
-  async function updateServers() {
-    const { execute, data, error } = getServersRequest
-    await execute()
-
-    if (error.value) console.warn(error.value.message)
-
-    servers.value = data.value ?? []
+  let updateQueue = Promise.resolve()
+  function updateServers() {
+    const update = updateQueue.then(async () => {
+      try {
+        servers.value = await getServers()
+      } catch (error) {
+        if (error instanceof HTTPError) console.warn(error.message)
+        else throw error
+      }
+    })
+    updateQueue = update.catch(() => {})
+    return update
   }
 
   function selectServer(serverId: string) {

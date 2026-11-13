@@ -34,11 +34,13 @@
           color="primary" />
 
         <UIButton
+          aria-label="Пригласить пользователя"
           class="aspect-square"
           icon="lucide:plus"
           color="primary"
           @click="inviteUser"></UIButton>
       </div>
+      <p v-if="invitationStatus" role="status" class="col-span-full">{{ invitationStatus }}</p>
     </div>
 
     <div class="flex justify-end gap-2">
@@ -73,6 +75,7 @@ const description = ref("")
 const openCropperModal = ref(false)
 
 const usernameToAdd = ref("")
+const invitationStatus = ref("")
 
 const editServerRequest = useAPI(editServer)
 async function onSubmit() {
@@ -106,14 +109,21 @@ function cleanObjectURL(url: string | null) {
 }
 
 async function inviteUser() {
-  const users = await userStore.searchUsers(usernameToAdd.value)
-
-  console.log("inviteUser found users:", users)
-
-  await inviteUserToServer({
-    serverId: serverStore.selectedId,
-    userId: users[0].id,
-  })
+  try {
+    const users = await userStore.searchUsers(usernameToAdd.value)
+    const user = users.find(
+      (user) => user.tag.toLowerCase() === usernameToAdd.value.trim().toLowerCase(),
+    )
+    if (!user) {
+      invitationStatus.value = "Пользователь не найден"
+      return
+    }
+    await inviteUserToServer({ serverId: route.params.serverId, userId: user.id })
+    usernameToAdd.value = ""
+    invitationStatus.value = "Пользователь добавлен"
+  } catch {
+    invitationStatus.value = "Не удалось пригласить пользователя"
+  }
 }
 
 onMounted(() => {

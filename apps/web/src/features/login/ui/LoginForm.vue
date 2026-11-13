@@ -16,18 +16,12 @@
       <template #trailing>
         <Icon
           v-if="showPassword"
-          class="
-            cursor-pointer text-neutral-400
-            hover:text-[var(--color-accent)]
-          "
+          class="cursor-pointer text-neutral-400 hover:text-[var(--color-accent)]"
           icon="lucide:eye"
           @click="showPassword = !showPassword"></Icon>
         <Icon
           v-else
-          class="
-            cursor-pointer text-neutral-400
-            hover:text-[var(--color-accent)]
-          "
+          class="cursor-pointer text-neutral-400 hover:text-[var(--color-accent)]"
           icon="lucide:eye-off"
           @click="showPassword = !showPassword"></Icon>
       </template>
@@ -67,7 +61,10 @@ const usernameValid = ref(true)
 
 const loginRequest = useAPI(login)
 function handleLoginError(loginError: HTTPError) {
-  if (loginError.status === 404) {
+  if (loginError.status === 401) {
+    error.value = "Incorrect username or password"
+    passwordValid.value = false
+  } else if (loginError.status === 404) {
     error.value = "Username not found"
     usernameValid.value = false
   } else if (loginError.status === 409) {

@@ -1,31 +1,39 @@
 import type { Message } from "@/entities/message/@x/channel"
 import { defineStore } from "pinia"
-import { computed, reactive } from "vue"
+import { reactive } from "vue"
 import { getChannelMessages } from "../api"
+import { HTTPError } from "@/shared"
 
 export const useChannelMessagesStore = defineStore("channel-messages", () => {
-  const messagesMap = reactive<{ [channelId: string]: Map<string, Message> }>({})
+  const messages = reactive<Record<string, Message[]>>({})
+  const lastMessages = reactive<Record<string, Message | undefined>>({})
+  const channelVersions = new Map<string, number>()
   const LOAD_COUNT = 30
 
-  const messages = computed(() => {
-    const result: Record<string, Message[]> = {}
-    for (const channelId in messagesMap) {
-      result[channelId] = getSortedMessages(channelId)
-    }
-    return result
-  })
-
-  const lastMessages = computed(() => {
-    const result: Record<string, Message> = {}
-    for (const channelId in messages) {
-      result[channelId] = messages.value[channelId]?.slice(-1)[0]
-    }
-    return result
-  })
-
   function resetMessages() {
-    for (const channelId in messagesMap) {
-      delete messagesMap[channelId]
+    for (const channelId in messages) {
+      removeChannelMessages(channelId)
+    }
+  }
+
+  function removeChannelMessages(channelId: string) {
+    channelVersions.set(channelId, (channelVersions.get(channelId) ?? 0) + 1)
+    delete messages[channelId]
+    delete lastMessages[channelId]
+  }
+
+  async function requestPage(parameters: Parameters<typeof getChannelMessages>[0]) {
+    const channelId = parameters.channelId
+    const version = channelVersions.get(channelId) ?? 0
+    try {
+      const page = await getChannelMessages(parameters)
+      return { page, version }
+    } catch (error) {
+      if (error instanceof HTTPError && error.status === 404) {
+        removeChannelMessages(channelId)
+        return
+      }
+      if (version === (channelVersions.get(channelId) ?? 0)) throw error
     }
   }
 
@@ -33,15 +41,17 @@ export const useChannelMessagesStore = defineStore("channel-messages", () => {
   async function loadMessages(channelId: string) {
     if (isLoadMessagesRunning[channelId]) return
     isLoadMessagesRunning[channelId] = true
+    const previousIds = new Set(messages[channelId]?.map((message) => message.id))
 
     try {
-      const response = await getChannelMessages({
+      const response = await requestPage({
         channelId,
         pagination: { count: LOAD_COUNT },
       })
+      if (!response || response.version !== (channelVersions.get(channelId) ?? 0)) return
 
-      messagesMap[channelId] = new Map()
-      insertMessages(channelId, response)
+      const arrived = messages[channelId]?.filter((message) => !previousIds.has(message.id)) ?? []
+      storePage(channelId, [], [...response.page, ...arrived])
     } finally {
       isLoadMessagesRunning[channelId] = false
     }
@@ -53,18 +63,19 @@ export const useChannelMessagesStore = defineStore("channel-messages", () => {
     isLoadOldMessagesRunning[channelId] = true
 
     try {
-      const sorted = getSortedMessages(channelId)
-      if (!sorted.length) return
+      const firstMessage = messages[channelId]?.[0]
+      if (!firstMessage) return
 
-      const sequence = Math.max(sorted[0].sequence - LOAD_COUNT, 0)
-      const count = sorted[0].sequence - sequence
+      const sequence = Math.max(firstMessage.sequence - LOAD_COUNT, 0)
+      const count = firstMessage.sequence - sequence
       if (!count) return
-      const receivedMessages = await getChannelMessages({
+      const response = await requestPage({
         channelId,
         pagination: { sequence, count },
       })
+      if (!response || response.version !== (channelVersions.get(channelId) ?? 0)) return
 
-      insertMessages(channelId, receivedMessages)
+      storePage(channelId, messages[channelId] ?? [], response.page)
     } finally {
       isLoadOldMessagesRunning[channelId] = false
     }
@@ -76,43 +87,55 @@ export const useChannelMessagesStore = defineStore("channel-messages", () => {
     isLoadNewMessagesRunning[channelId] = true
 
     try {
-      const sorted = getSortedMessages(channelId)
-      if (!sorted) return
-
-      const lastMessage = sorted.slice(-1)[0]
+      const lastMessage = lastMessages[channelId]
       const sequence = lastMessage ? lastMessage.sequence + 1 : undefined
       const count = LOAD_COUNT
-      const receivedMessages = await getChannelMessages({
+      const response = await requestPage({
         channelId,
         pagination: { sequence, count },
       })
+      if (!response || response.version !== (channelVersions.get(channelId) ?? 0)) return
 
-      insertMessages(channelId, receivedMessages)
-      return receivedMessages.length
+      storePage(channelId, messages[channelId] ?? [], response.page)
+      return response.page.length
     } finally {
       isLoadNewMessagesRunning[channelId] = false
     }
   }
 
-  function insertMessages(channelId: string, incoming: Message[]) {
-    ensureMap(channelId)
-    const map = messagesMap[channelId]
-    for (const msg of incoming) {
-      if (!map.has(msg.id)) {
-        map.set(msg.id, msg)
+  function storePage(channelId: string, existing: Message[], incoming: Message[]) {
+    let sorted = existing
+    if (incoming.length) {
+      const byId = new Map(existing.map((message) => [message.id, message]))
+      for (const message of incoming) {
+        if (!byId.has(message.id)) byId.set(message.id, message)
+      }
+      if (byId.size !== existing.length) {
+        sorted = Array.from(byId.values()).sort((a, b) => a.sequence - b.sequence)
       }
     }
+    messages[channelId] = sorted
+    lastMessages[channelId] = sorted[sorted.length - 1]
   }
 
-  function ensureMap(channelId: string) {
-    if (!messagesMap[channelId]) {
-      messagesMap[channelId] = new Map<string, Message>()
+  function receiveMessage(message: Message) {
+    storePage(message.channelId, messages[message.channelId] ?? [], [message])
+  }
+
+  async function syncMessages(channelId: string) {
+    if (!messages[channelId]) {
+      await loadMessages(channelId)
+      return
     }
-  }
-
-  function getSortedMessages(channelId: string) {
-    const map = messagesMap[channelId]
-    return map ? Array.from(map.values()).sort((a, b) => a.sequence - b.sequence) : []
+    let sequence = (lastMessages[channelId]?.sequence ?? 0) + 1
+    let page: Message[]
+    do {
+      const received = await requestPage({ channelId, pagination: { sequence, count: LOAD_COUNT } })
+      if (!received || received.version !== (channelVersions.get(channelId) ?? 0)) return
+      page = received.page
+      storePage(channelId, messages[channelId] ?? [], page)
+      sequence = (page[page.length - 1]?.sequence ?? sequence - 1) + 1
+    } while (page.length === LOAD_COUNT)
   }
 
   return {
@@ -122,8 +145,11 @@ export const useChannelMessagesStore = defineStore("channel-messages", () => {
     isLoadOldMessagesRunning,
     isLoadNewMessagesRunning,
     resetMessages,
+    removeChannelMessages,
     loadMessages,
     loadOldMessages,
     loadNewMessages,
+    receiveMessage,
+    syncMessages,
   }
 })
